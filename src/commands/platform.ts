@@ -3,6 +3,7 @@ import { Command } from "commander";
 import chalk from "chalk";
 import { api } from "../client.js";
 import { requireToken, handleError } from "../middleware.js";
+import { buildRuntimeToggles, KEEP_WARM_HELP, MAX_STARTUP_COMMAND_BYTES, PERSISTENT_VOLUME_HELP } from "./runtime.js";
 import {
     printTable,
     printKeyValue,
@@ -983,6 +984,9 @@ platformCommand
     .option("--agent-id <uuid>", "Agent UUID (defaults to first connection agent)")
     .option("--preset <preset>", "Runtime preset", "small")
     .option("--template <template>", "Runtime template", "openclaw")
+    .option("--startup-command <cmd>", `Command to run at start (at most ${MAX_STARTUP_COMMAND_BYTES} bytes)`)
+    .option("--keep-warm", KEEP_WARM_HELP)
+    .option("--persistent-volume", PERSISTENT_VOLUME_HELP)
     .option("--json", "Output as JSON")
     .action(async (connectionId, opts) => {
         try {
@@ -991,8 +995,10 @@ platformCommand
                 name: opts.name,
                 preset: opts.preset,
                 template: opts.template,
+                ...buildRuntimeToggles(opts),
             };
             if (opts.agentId) body.agent_id = opts.agentId;
+            if (opts.startupCommand) body.startup_command = opts.startupCommand;
             const result = await api<Record<string, unknown>>(
                 `/platform/connections/${connectionId}/runtimes`,
                 { method: "POST", body },

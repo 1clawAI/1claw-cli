@@ -446,6 +446,17 @@ else
 fi
 
 echo ""
+echo "=== 7c1. runtime keep_warm / persistent_volume / startup_command limit ==="
+if node --test src/__tests__/runtime-toggles.test.mjs > /tmp/cli_runtime_toggles 2>&1; then
+  echo "  OK   node --test src/__tests__/runtime-toggles.test.mjs"
+  ((PASSED++)) || true
+else
+  echo "  FAIL node --test src/__tests__/runtime-toggles.test.mjs"
+  ((FAILED++)) || true
+  tail -20 /tmp/cli_runtime_toggles
+fi
+
+echo ""
 echo "=== 7c2. treasury send body matches SendFromWalletRequest ==="
 if node --test src/__tests__/treasury-send-body.test.mjs > /tmp/cli_treasury_send 2>&1; then
   echo "  OK   node --test src/__tests__/treasury-send-body.test.mjs"

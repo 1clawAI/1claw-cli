@@ -974,7 +974,8 @@ Manage platform apps for developers building multi-tenant applications on top of
   --decision approve --payload-hash <sha256> # Consensus pending approval vote
 1claw platform connection-runtime-get <connection-id> <runtime-id>
 1claw platform connection-passkey-enroll-begin <connection-id>
-1claw platform connection-runtime-create <connection-id> --name my-rt --agent-id <uuid>
+1claw platform connection-runtime-create <connection-id> --name my-rt --agent-id <uuid> \
+  --preset medium --keep-warm                  # Optional: --persistent-volume, --startup-command
 1claw platform connection-agent-chat <connection-id> <agent-id> \
   --message "Hello"                            # Connection-scoped chat (402 on billing errors)
 
@@ -1102,6 +1103,9 @@ Deploy and manage cloud runtime containers for agents.
 1claw runtime slug-check my-bot                # Is {slug}.run.1claw.co available?
 1claw runtime get <id>                         # Get runtime details + status
 1claw runtime update <id> --idle-timeout 600   # Update idle timeout
+1claw runtime create bot --agent-id <uuid> --template node --preset medium \
+  --keep-warm --persistent-volume              # Stay up between requests; /data survives restarts and redeploys
+1claw runtime update <id> --no-keep-warm       # Toggles take effect at the next start
 1claw runtime start <id>                       # Start a stopped runtime
 1claw runtime stop <id>                        # Stop a running runtime
 1claw runtime logs <id>                        # Get recent logs
@@ -1109,6 +1113,13 @@ Deploy and manage cloud runtime containers for agents.
 1claw runtime delete <id>                      # Delete runtime
 1claw runtime slug-check my-agent              # Check slug availability
 ```
+
+`--keep-warm` keeps one instance alive while the runtime is running, so in-memory state and
+background work survive between requests. `--persistent-volume` mounts a folder at `/data` that
+survives restarts, redeploys and image updates; it is object storage mounted as files (fine for
+files and caches, not a block device: no fast random writes or file locking guarantees). Both need
+a preset with at least 1 vCPU (medium or larger), and the volume needs a paid plan. Turning the
+volume off keeps the files until the runtime is deleted. `--startup-command` takes up to 8192 bytes.
 
 Interactive shell (dashboard Terminal tab) uses
 `POST /v1/runtimes/{id}/shell/session` with step-up auth (password, TOTP,

@@ -33,6 +33,42 @@ interface Runtime {
 const VALID_PRESETS = ["small", "medium", "large", "small-cc", "medium-cc", "large-cc"];
 const TEMPLATES = ["python", "node", "hermes", "openclaw", "openclaude", "opencode", "claude-code", "codex", "amp", "binary"];
 
+/** The vault's MAX_STARTUP_COMMAND_BYTES (handlers/runtimes.rs). */
+export const MAX_STARTUP_COMMAND_BYTES = 8192;
+
+export const KEEP_WARM_HELP =
+    "Keep one instance alive between requests so in-memory state and background work survive (needs a preset with at least 1 vCPU: medium or larger)";
+export const PERSISTENT_VOLUME_HELP =
+    "Mount a persistent folder at /data that survives restarts, redeploys and image updates (paid plan; preset with at least 1 vCPU). Object storage mounted as files, not a block device";
+
+/**
+ * keep_warm / persistent_volume / startup_command fields of a runtime
+ * create or update body. A toggle is sent only when its flag was given, so
+ * an update without `--keep-warm` / `--no-keep-warm` leaves the setting
+ * alone (commander leaves the value undefined when both forms are defined
+ * and neither is passed). An over-long startup command is refused here
+ * with the same limit the vault enforces, before any request.
+ */
+export function buildRuntimeToggles(opts: {
+    keepWarm?: boolean;
+    persistentVolume?: boolean;
+    startupCommand?: string;
+}): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    if (typeof opts.keepWarm === "boolean") body.keep_warm = opts.keepWarm;
+    if (typeof opts.persistentVolume === "boolean") body.persistent_volume = opts.persistentVolume;
+    if (opts.startupCommand !== undefined) {
+        const n = Buffer.byteLength(opts.startupCommand, "utf8");
+        if (n > MAX_STARTUP_COMMAND_BYTES) {
+            throw new Error(
+                `startup_command is ${n} bytes; the limit is ${MAX_STARTUP_COMMAND_BYTES}. ` +
+                    "Put a longer script in the source repo or an env var and run it from a short command.",
+            );
+        }
+    }
+    return body;
+}
+
 export const runtimeCommand = new Command("runtime")
     .alias("rt")
     .description("Manage agent runtimes");
@@ -160,7 +196,9 @@ runtimeCommand
     .option("--env <key=value...>", "Environment variables (repeatable). binary template: BINARY_URL, BINARY_SHA256")
     .option("--source-repo <url>", "Git repository to clone at start")
     .option("--source-branch <branch>", "Branch of --source-repo")
-    .option("--startup-command <cmd>", "Command to run after clone/setup")
+    .option("--startup-command <cmd>", `Command to run after clone/setup (at most ${MAX_STARTUP_COMMAND_BYTES} bytes)`)
+    .option("--keep-warm", KEEP_WARM_HELP)
+    .option("--persistent-volume", PERSISTENT_VOLUME_HELP)
     .option("--json", "Output as JSON")
     .action(async (name, opts) => {
         try {
@@ -190,6 +228,7 @@ runtimeCommand
             if (opts.sourceRepo) body.source_repo = opts.sourceRepo;
             if (opts.sourceBranch) body.source_branch = opts.sourceBranch;
             if (opts.startupCommand) body.startup_command = opts.startupCommand;
+            Object.assign(body, buildRuntimeToggles(opts));
 
             const r = await api<Runtime>("/runtimes", {
                 method: "POST",
@@ -217,11 +256,17 @@ runtimeCommand
     .option("--schedule-tz <tz>", "IANA timezone for the schedule", "UTC")
     .option("--stop-after <secs>", "Stop this many seconds after a scheduled start (60–86400)")
     .option("--clear-schedule", "Remove the schedule")
+    .option("--startup-command <cmd>", `New startup command (at most ${MAX_STARTUP_COMMAND_BYTES} bytes)`)
+    .option("--keep-warm", `${KEEP_WARM_HELP}. Takes effect at the next start`)
+    .option("--no-keep-warm", "Let the runtime scale to zero between requests again (next start)")
+    .option("--persistent-volume", `${PERSISTENT_VOLUME_HELP}. Takes effect at the next start`)
+    .option("--no-persistent-volume", "Stop mounting /data at the next start; the files are kept until the runtime is deleted")
     .option("--json", "Output as JSON")
     .action(async (runtimeId, opts) => {
         try {
             requireToken();
-            const body: Record<string, unknown> = {};
+            const body: Record<string, unknown> = buildRuntimeToggles(opts);
+            if (opts.startupCommand) body.startup_command = opts.startupCommand;
             if (opts.name) body.name = opts.name;
             if (opts.preset) {
                 throw new Error("The API cannot change a runtime's preset (UpdateRuntimeRequest has no preset). Delete and recreate the runtime with --preset.");
