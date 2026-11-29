@@ -976,6 +976,11 @@ Manage platform apps for developers building multi-tenant applications on top of
 1claw platform connection-passkey-enroll-begin <connection-id>
 1claw platform connection-runtime-create <connection-id> --name my-rt --agent-id <uuid> \
   --preset medium --keep-warm                  # Optional: --persistent-volume, --startup-command
+1claw platform connection-runtime-start <connection-id> <runtime-id>    # Also: -stop, -restart
+1claw platform connection-runtime-update <connection-id> <runtime-id> \
+  --keep-warm --no-persistent-volume           # name, --env, --idle-timeout, --startup-command, --[no-]expose-http,
+                                               # --slug, --inbound-auth; image/source/shell stay the end user's
+1claw platform connection-runtime-logs <connection-id> <runtime-id> --tail 200   # Audited in the end user's org
 1claw platform connection-agent-chat <connection-id> <agent-id> \
   --message "Hello"                            # Connection-scoped chat (402 on billing errors)
 

@@ -1014,6 +1014,152 @@ platformCommand
         }
     });
 
+/** The fields an app may change on a connection runtime (UpdateConnectionRuntimeRequest). */
+const CONNECTION_RUNTIME_INBOUND_AUTH = ["api_key", "jwt", "public"];
+
+/**
+ * Body for PATCH /v1/platform/connections/{id}/runtimes/{rid}. Only flags that
+ * were given become keys: an absent key means "leave it alone", and each
+ * toggle's --no- form sends an explicit false. Image, source repo and shell
+ * settings are not here because the app may not change them.
+ */
+export function buildConnectionRuntimeUpdateBody(opts: {
+    name?: string;
+    env?: string[];
+    idleTimeout?: string;
+    startupCommand?: string;
+    exposeHttp?: boolean;
+    slug?: string;
+    inboundAuth?: string;
+    keepWarm?: boolean;
+    persistentVolume?: boolean;
+}): Record<string, unknown> {
+    const body: Record<string, unknown> = buildRuntimeToggles(opts);
+    if (opts.name !== undefined) body.name = opts.name;
+    if (opts.env && opts.env.length > 0) {
+        const env: Record<string, string> = {};
+        for (const pair of opts.env) {
+            const i = pair.indexOf("=");
+            if (i <= 0) throw new Error(`--env expects KEY=VALUE, got '${pair}'`);
+            env[pair.slice(0, i)] = pair.slice(i + 1);
+        }
+        body.env_public = env;
+    }
+    if (opts.idleTimeout !== undefined) {
+        const n = Number(opts.idleTimeout);
+        if (!Number.isInteger(n)) throw new Error("--idle-timeout must be a whole number of seconds");
+        body.idle_timeout_secs = n;
+    }
+    if (opts.startupCommand !== undefined) body.startup_command = opts.startupCommand;
+    if (typeof opts.exposeHttp === "boolean") body.expose_http = opts.exposeHttp;
+    if (opts.slug !== undefined) body.slug = opts.slug;
+    if (opts.inboundAuth !== undefined) {
+        if (!CONNECTION_RUNTIME_INBOUND_AUTH.includes(opts.inboundAuth)) {
+            throw new Error(`--inbound-auth must be one of: ${CONNECTION_RUNTIME_INBOUND_AUTH.join(", ")}`);
+        }
+        body.inbound_auth = opts.inboundAuth;
+    }
+    return body;
+}
+
+platformCommand
+    .command("connection-runtime-update <connectionId> <runtimeId>")
+    .description("Change a runtime on a platform connection (plt_ auth). Image, source repo and shell settings are the end user's to change")
+    .option("--name <name>", "New name")
+    .option("--env <key=value>", "Public env var (repeatable); replaces env_public", (v: string, acc: string[]) => acc.concat(v), [] as string[])
+    .option("--idle-timeout <secs>", "Idle timeout in seconds")
+    .option("--startup-command <cmd>", `Startup command (at most ${MAX_STARTUP_COMMAND_BYTES} bytes)`)
+    .option("--expose-http", "Expose the runtime over HTTP")
+    .option("--no-expose-http", "Stop exposing the runtime over HTTP")
+    .option("--slug <slug>", "Public slug ({slug}.run.1claw.co)")
+    .option("--inbound-auth <mode>", `How HTTP callers authenticate: ${CONNECTION_RUNTIME_INBOUND_AUTH.join(", ")}`)
+    .option("--keep-warm", `${KEEP_WARM_HELP}. Takes effect at the next start`)
+    .option("--no-keep-warm", "Let the runtime scale to zero between requests again (next start)")
+    .option("--persistent-volume", `${PERSISTENT_VOLUME_HELP}. Takes effect at the next start`)
+    .option("--no-persistent-volume", "Stop mounting /data at the next start; the files are kept until the runtime is deleted")
+    .option("--json", "Output as JSON")
+    .action(async (connectionId, runtimeId, opts) => {
+        try {
+            requireToken();
+            const body = buildConnectionRuntimeUpdateBody(opts);
+            if (Object.keys(body).length === 0) {
+                throw new Error("Nothing to change: pass at least one option (see --help)");
+            }
+            const result = await api<Record<string, unknown>>(
+                `/platform/connections/${connectionId}/runtimes/${runtimeId}`,
+                { method: "PATCH", body },
+            );
+            if (opts.json) {
+                printJson(result);
+                return;
+            }
+            printSuccess("Runtime updated.");
+            printJson(result);
+        } catch (err) {
+            handleError(err);
+        }
+    });
+
+for (const action of ["start", "stop", "restart"] as const) {
+    platformCommand
+        .command(`connection-runtime-${action} <connectionId> <runtimeId>`)
+        .description(`${action[0].toUpperCase()}${action.slice(1)} a runtime on a platform connection (plt_ auth)`)
+        .option("--json", "Output as JSON")
+        .action(async (connectionId, runtimeId, opts) => {
+            try {
+                requireToken();
+                const result = await api<Record<string, unknown>>(
+                    `/platform/connections/${connectionId}/runtimes/${runtimeId}/${action}`,
+                    { method: "POST" },
+                );
+                if (opts.json) {
+                    printJson(result);
+                    return;
+                }
+                const status = typeof result.status === "string" ? `: ${result.status}` : "";
+                printSuccess(`Runtime ${action} requested${status}.`);
+                printJson(result);
+            } catch (err) {
+                handleError(err);
+            }
+        });
+}
+
+platformCommand
+    .command("connection-runtime-logs <connectionId> <runtimeId>")
+    .description("Recent sanitized logs of a runtime on a platform connection (plt_ auth; every read is audited in the end user's org)")
+    .option("--tail <n>", "Number of recent lines", "100")
+    .option("--json", "Output as JSON")
+    .action(async (connectionId, runtimeId, opts) => {
+        try {
+            requireToken();
+            const tail = parseInt(opts.tail, 10);
+            const res = await api<{
+                entries: Array<{ timestamp?: string; message: string; level?: string }>;
+            }>(`/platform/connections/${connectionId}/runtimes/${runtimeId}/logs`, {
+                query: { tail },
+            });
+            const entries = res.entries ?? [];
+            if (opts.json) {
+                printJson(entries);
+                return;
+            }
+            if (entries.length === 0) {
+                console.log(chalk.dim("No logs available."));
+                return;
+            }
+            for (const entry of entries) {
+                const parts: string[] = [];
+                if (entry.timestamp) parts.push(chalk.dim(entry.timestamp));
+                if (entry.level) parts.push(chalk.cyan(String(entry.level).toUpperCase()));
+                parts.push(entry.message ?? "");
+                console.log(parts.join(" "));
+            }
+        } catch (err) {
+            handleError(err);
+        }
+    });
+
 platformCommand
     .command("connection-agent-chat <connectionId> <agentId>")
     .description("Chat with an agent on a platform connection (plt_ auth)")

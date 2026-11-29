@@ -457,6 +457,17 @@ else
 fi
 
 echo ""
+echo "=== 7c1b. platform connection-runtime-update body and lifecycle commands ==="
+if node --test src/__tests__/connection-runtime-update.test.mjs > /tmp/cli_conn_runtime 2>&1; then
+  echo "  OK   node --test src/__tests__/connection-runtime-update.test.mjs"
+  ((PASSED++)) || true
+else
+  echo "  FAIL node --test src/__tests__/connection-runtime-update.test.mjs"
+  ((FAILED++)) || true
+  tail -20 /tmp/cli_conn_runtime
+fi
+
+echo ""
 echo "=== 7c2. treasury send body matches SendFromWalletRequest ==="
 if node --test src/__tests__/treasury-send-body.test.mjs > /tmp/cli_treasury_send 2>&1; then
   echo "  OK   node --test src/__tests__/treasury-send-body.test.mjs"
