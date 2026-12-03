@@ -125,6 +125,151 @@ browserCommand
         }
     });
 
+// ── Hosted: setup without a key ─────────────────────────────────────────────
+
+/** `{username, password, submit}` from the three selector flags, or undefined. */
+export function selectorsFrom(opts: {
+    usernameSelector?: string;
+    passwordSelector?: string;
+    submitSelector?: string;
+}): { username?: string; password?: string; submit?: string } | undefined {
+    const sel = {
+        ...(opts.usernameSelector ? { username: opts.usernameSelector } : {}),
+        ...(opts.passwordSelector ? { password: opts.passwordSelector } : {}),
+        ...(opts.submitSelector ? { submit: opts.submitSelector } : {}),
+    };
+    return Object.keys(sel).length ? sel : undefined;
+}
+
+type SetupPoll = {
+    status: "pending" | "denied" | "expired" | "approved" | "delivered";
+    interval?: number;
+    binding?: Record<string, unknown>;
+    device_id?: string;
+    bridge_credential?: string | null;
+    agent_id?: string;
+    agent_api_key?: string | null;
+    vault_id?: string;
+    secret_path?: string;
+};
+
+browserCommand
+    .command("setup <login-url>")
+    .description(
+        "Set up sign-in for a site with no API key: approve on 1claw.co with one passkey confirmation, " +
+            "then receive the bridge credential and an agent key (each shown once)",
+    )
+    .requiredOption("--public-key <pin>", "The bridge's public key, pinned on first use")
+    .option("--label <name>", "Name for the site (default: its host)")
+    .option("--hosts <hosts>", "Comma-separated allowed hosts (default: the login URL's host)")
+    .option("--sso-hosts <hosts>", "Comma-separated hosts a login may redirect through")
+    .option("--device-label <name>", "Name for this machine", "cli")
+    .option("--username <name>", "Account name for this login (you can also type it on the approval page)")
+    .option("--username-selector <css>", "CSS selector of the username field")
+    .option("--password-selector <css>", "CSS selector of the password field")
+    .option("--submit-selector <css>", "CSS selector of the submit button")
+    .option("--agent-id <id>", "Use an agent you already hold a key for instead of creating one")
+    .option("--no-open", "Print the approval link instead of opening it")
+    .option("--json", "Output the final result as JSON")
+    .action(async (loginUrl, opts) => {
+        try {
+            const host = new URL(loginUrl).hostname;
+            const hosts = opts.hosts
+                ? String(opts.hosts).split(",").map((h: string) => h.trim()).filter(Boolean)
+                : [host];
+            const selectors = selectorsFrom(opts);
+            // token: "" sends no Authorization header. The route is public, and
+            // the point of this flow is that no human key is needed.
+            const created = await api<{
+                request_id: string;
+                user_code: string;
+                approve_url: string;
+                poll_secret: string;
+                interval: number;
+                expires_in: number;
+            }>("/browser/setup-requests", {
+                method: "POST",
+                token: "",
+                body: {
+                    client_name: "1claw CLI",
+                    device: {
+                        label: opts.deviceLabel,
+                        public_key_pin: opts.publicKey,
+                        bridge_version: BRIDGE_PROTOCOL_VERSION,
+                        platform: process.platform,
+                    },
+                    site: {
+                        label: opts.label ?? host,
+                        login_url: loginUrl,
+                        allowed_hosts: hosts,
+                        ...(opts.ssoHosts
+                            ? { sso_hosts: String(opts.ssoHosts).split(",").map((h: string) => h.trim()).filter(Boolean) }
+                            : {}),
+                        ...(opts.username ? { username: opts.username } : {}),
+                        ...(selectors ? { selectors } : {}),
+                    },
+                    ...(opts.agentId ? { agent_id: opts.agentId } : {}),
+                },
+            });
+
+            printInfo(`Your code: ${created.user_code}`);
+            printInfo(`Approve here (check the code matches): ${created.approve_url}`);
+            if (opts.open !== false) openInBrowser(created.approve_url);
+
+            const deadline = Date.now() + created.expires_in * 1000;
+            let wait = Math.max(1, created.interval) * 1000;
+            while (Date.now() < deadline) {
+                await new Promise((r) => setTimeout(r, wait));
+                const res = await api<SetupPoll>(
+                    `/browser/setup-requests/${encodeURIComponent(created.request_id)}/poll`,
+                    { method: "POST", token: "", body: { poll_secret: created.poll_secret } },
+                );
+                if (res.status === "pending") {
+                    wait = Math.max(1, res.interval ?? created.interval) * 1000;
+                    continue;
+                }
+                if (res.status === "denied" || res.status === "expired") {
+                    printError(`The request was ${res.status}. Nothing was set up.`);
+                    process.exitCode = 1;
+                    return;
+                }
+                if (res.status === "delivered") {
+                    printError("These credentials were already collected by another poll.");
+                    process.exitCode = 1;
+                    return;
+                }
+                if (opts.json) return printJson(res);
+                printSuccess(`Sign-in for ${opts.label ?? host} is set up.`);
+                printKeyValue([
+                    ["Binding", String(res.binding?.id ?? "")],
+                    ["Vault", String(res.vault_id ?? "")],
+                    ["Device", String(res.device_id ?? "")],
+                    ["Agent", String(res.agent_id ?? "")],
+                    ...(res.bridge_credential ? ([["Bridge credential", res.bridge_credential]] as [string, string][]) : []),
+                    ...(res.agent_api_key ? ([["Agent API key", res.agent_api_key]] as [string, string][]) : []),
+                ]);
+                printInfo("Credentials are shown once. Store them now (e.g. ONECLAW_BRIDGE_CREDENTIAL).");
+                return;
+            }
+            printError("The request expired before it was approved.");
+            process.exitCode = 1;
+        } catch (err) {
+            handleError(err);
+        }
+    });
+
+/** Open a URL without a shell: the URL is an argument, never interpolated. */
+function openInBrowser(url: string) {
+    const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+    try {
+        const child = spawn(cmd, [url], { stdio: "ignore", detached: true });
+        child.on("error", () => {});
+        child.unref();
+    } catch {
+        // Printing the link above is the fallback.
+    }
+}
+
 // ── Hosted: bindings ────────────────────────────────────────────────────────
 
 const binding = browserCommand
@@ -137,15 +282,28 @@ binding
     .requiredOption("--vault <id>", "Vault holding the secret")
     .requiredOption("--path <path>", "Secret path within the vault")
     .requiredOption("--login-url <url>", "The page the bridge navigates to")
-    .requiredOption("--hosts <hosts>", "Comma-separated allowed hosts (exact match, no wildcards)")
+    .requiredOption(
+        "--hosts <hosts>",
+        "Comma-separated allowed hosts. A bare host matches itself; '.example.com' also matches subdomains",
+    )
     .option("--sso-hosts <hosts>", "Comma-separated hosts a login may redirect through")
+    .option("--username <name>", "Account name for this login (not secret)")
+    .option("--username-selector <css>", "CSS selector of the username field")
+    .option("--password-selector <css>", "CSS selector of the password field")
+    .option("--submit-selector <css>", "CSS selector of the submit button")
+    .option("-p, --password <password>", "Account password or re-auth token for the step-up confirmation")
     .option("--json", "Output as JSON")
     .action(async (name, opts) => {
         try {
             requireToken();
+            const selectors = selectorsFrom(opts);
             const res = await api("/browser/credentials", {
                 method: "POST",
+                // Creating a binding is behind the same step-up as pairing.
+                headers: opts.password ? { "X-Auth-Confirm": opts.password } : {},
                 body: {
+                    ...(opts.username ? { username: opts.username } : {}),
+                    ...(selectors ? { selectors } : {}),
                     label: name,
                     vault_id: opts.vault,
                     secret_path: opts.path,

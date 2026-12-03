@@ -1195,7 +1195,12 @@ Let an agent log into a site without ever giving it the password. The agent
 drives the browser; the bridge types the secret.
 
 ```bash
-# Hosted — pair a machine, define what may be typed where
+# Hosted, no API key: approve on 1claw.co with one passkey confirmation,
+# type the site password there, get the bridge credential + an agent key once
+1claw browser setup https://app.acme.example/login \
+  --public-key "<bridge public key>" --username me@acme.example
+
+# Hosted, by hand — pair a machine, define what may be typed where
 1claw browser pair laptop --public-key "<bridge public key>"
 1claw browser devices                    # revoked devices are listed, not hidden
 1claw browser revoke <device-id>         # what makes a leaked credential stop working
@@ -1203,7 +1208,9 @@ drives the browser; the bridge types the secret.
 1claw browser binding create acme-login \
   --vault <vault-id> --path acme/password \
   --login-url https://app.acme.example/login \
-  --hosts app.acme.example                # exact match; wildcards are refused
+  --hosts app.acme.example \              # '.acme.example' also covers subdomains; '*' is refused
+  --username me@acme.example --password-selector '#password' \
+  -p "$REAUTH_TOKEN"                       # step-up, as for pairing
 1claw browser binding list
 1claw browser binding rm <binding-id>
 
