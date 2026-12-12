@@ -87,6 +87,17 @@ let refused = false;
 try { loadVault("the-wrong-passphrase"); } catch { refused = true; }
 ok(refused, "the wrong passphrase is refused rather than returning nothing");
 
+// A file cut off inside its authentication tag is refused with the same
+// message as a failed decryption, not handed to the cipher with a short tag.
+const whole = readFileSync(file);
+// 1 version byte + 16 salt + 12 IV = 29, so 37 bytes leaves an 8-byte tag.
+writeFileSync(file, whole.subarray(0, 37));
+let cutMessage = "";
+try { loadVault(PASS); } catch (e) { cutMessage = e.message; }
+ok(/Wrong passphrase or corrupted vault file/.test(cutMessage), "a file truncated inside its tag is refused as corrupted");
+writeFileSync(file, whole);
+ok(loadVault(PASS).secrets !== undefined, "and the intact file still opens afterwards");
+
 rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n  ${failed} failed` : "\n  all passed");
 process.exit(failed ? 1 : 0);

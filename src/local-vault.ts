@@ -130,7 +130,8 @@ function decrypt(data: Buffer, passphrase: string): string {
 
     const key = deriveKey(passphrase, salt, version);
     // A truncated file would otherwise hand Node a short tag, which it accepts.
-    if (tag.length !== TAG_LENGTH) throw new Error("Vault file is truncated or corrupt");
+    // Same wording as the unlock prompt uses for a failed decryption.
+    if (tag.length !== TAG_LENGTH) throw new Error("Wrong passphrase or corrupted vault file.");
     const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
     decipher.setAuthTag(tag);
 
