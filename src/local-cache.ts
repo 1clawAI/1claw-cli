@@ -75,7 +75,7 @@ export function writeCache(
     const iv = randomBytes(IV_LENGTH);
 
     const plaintext = JSON.stringify(secrets);
-    const cipher = createCipheriv(ALGORITHM, key, iv);
+    const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
     const encrypted = Buffer.concat([
         cipher.update(plaintext, "utf-8"),
         cipher.final(),
@@ -123,7 +123,8 @@ export function readCache(
         const encrypted = data.subarray(16 + IV_LENGTH + TAG_LENGTH);
 
         const key = deriveKey(token, salt);
-        const decipher = createDecipheriv(ALGORITHM, key, iv);
+        if (tag.length !== TAG_LENGTH) throw new Error("cache file is truncated");
+        const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
         decipher.setAuthTag(tag);
 
         const decrypted = Buffer.concat([

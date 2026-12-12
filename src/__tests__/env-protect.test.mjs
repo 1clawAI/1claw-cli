@@ -81,6 +81,15 @@ test("an envelope re-pointed at another key reference does not decrypt", () => {
   assert.throws(() => open({ ...env, key: { vault_id: "v2", path } }, key));
 });
 
+test("an envelope with a shortened authentication tag is refused", () => {
+  // Node accepts a 4-byte GCM tag unless the length is pinned, and a 4-byte
+  // tag can be forged by guessing. The tag is read from the file, so pin it.
+  const { key, path } = newDataKey();
+  const env = seal("A=1\n", key, ".env", { vault_id: "v1", path });
+  const short = Buffer.from(env.tag, "base64").subarray(0, 4).toString("base64");
+  assert.throws(() => open({ ...env, tag: short }, key), /16 bytes/);
+});
+
 // --- agent rules ---------------------------------------------------------------------
 
 test("agent rules are written once and re-runs change nothing", () => {
