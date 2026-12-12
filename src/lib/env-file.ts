@@ -162,7 +162,7 @@ export function newDataKey(): { key: Buffer; path: string } {
 
 export function seal(plaintext: string, dataKey: Buffer, source: string, keyRef: { vault_id: string; path: string }): Envelope {
     const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", dataKey, iv);
+    const cipher = createCipheriv("aes-256-gcm", dataKey, iv, { authTagLength: 16 });
     // The key reference is bound into the ciphertext, so an envelope cannot be
     // re-pointed at a different key without the decrypt failing.
     cipher.setAAD(Buffer.from(`${ENVELOPE_FORMAT}|${keyRef.vault_id}|${keyRef.path}`));
@@ -180,10 +180,18 @@ export function seal(plaintext: string, dataKey: Buffer, source: string, keyRef:
     };
 }
 
+const GCM_TAG_BYTES = 16;
+
 export function open(envelope: Envelope, dataKey: Buffer): string {
-    const decipher = createDecipheriv("aes-256-gcm", dataKey, Buffer.from(envelope.iv, "base64"));
+    // The tag comes from the file. A shorter tag is still a valid GCM tag to
+    // Node unless the length is pinned, and a short one is far easier to forge.
+    const tag = Buffer.from(envelope.tag, "base64");
+    if (tag.length !== GCM_TAG_BYTES) throw new Error("the protected file's authentication tag is not 16 bytes");
+    const decipher = createDecipheriv("aes-256-gcm", dataKey, Buffer.from(envelope.iv, "base64"), {
+        authTagLength: GCM_TAG_BYTES,
+    });
     decipher.setAAD(Buffer.from(`${ENVELOPE_FORMAT}|${envelope.key.vault_id}|${envelope.key.path}`));
-    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, "base64")), decipher.final()]).toString("utf8");
 }
 
