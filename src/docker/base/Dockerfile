@@ -7,7 +7,9 @@
 # deferred. The rebuild half still applies: between Renovate PRs the base layer
 # is frozen, and the `apk add` below still fetches current Alpine packages on
 # top of it.
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS base
+# Node 24 is the LTS line supported until April 2028; Node 20 reached end of
+# life in April 2026 and gets no security fixes.
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS base
 
 # Bumped by the CLI when bundled assets (chat UI, entrypoint) change, so an
 # existing `1claw/agent:stable` is rebuilt instead of silently reused.
