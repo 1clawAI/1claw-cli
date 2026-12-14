@@ -224,6 +224,27 @@ secretCommand
     });
 
 secretCommand
+    .command("restore <path>")
+    .description("Put back a secret deleted in the last 7 days")
+    .option("-v, --vault <id>", "Vault ID")
+    .action(async (path, opts) => {
+        try {
+            requireToken();
+            const vaultId = resolveVaultId(opts);
+            const res = await api<{ versions_restored: number }>(
+                `/vaults/${vaultId}/secret-restore/${encodeURIComponent(path)}`,
+                { method: "POST" },
+            );
+            const n = res?.versions_restored ?? 0;
+            printSuccess(
+                `Secret ${chalk.bold(path)} restored (${n} version${n === 1 ? "" : "s"}).`,
+            );
+        } catch (err) {
+            handleError(err);
+        }
+    });
+
+secretCommand
     .command("rotate <path> [value]")
     .description("Rotate a secret. With --generate, the server creates a random value.")
     .option("-v, --vault <id>", "Vault ID")
