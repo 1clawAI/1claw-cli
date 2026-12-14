@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (C) 2026 1Claw
+// Copyright (C) 2026 1Claw Enterprises, Inc.
 //
 // The local vault's key derivation, and the upgrade path off the weak one.
 //
