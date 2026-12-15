@@ -245,6 +245,49 @@ secretCommand
     });
 
 secretCommand
+    .command("deleted")
+    .description("List deletes from the last 7 days that can still be restored")
+    .option("-v, --vault <id>", "Vault ID")
+    .option("--json", "Output as JSON")
+    .action(async (opts) => {
+        try {
+            requireToken();
+            const vaultId = resolveVaultId(opts);
+            const res = await api<{
+                deletes: Array<{
+                    path: string;
+                    deleted_at: string;
+                    restorable_until: string;
+                    versions: number;
+                    deleted_by: { type: string; id: string } | null;
+                }>;
+            }>(`/vaults/${vaultId}/secret-deletes`);
+            const deletes = res.deletes ?? [];
+            if (opts.json) {
+                printJson(deletes);
+                return;
+            }
+            printTable(
+                deletes.map((d) => ({
+                    ...d,
+                    deleted: formatDate(d.deleted_at),
+                    until: formatDate(d.restorable_until),
+                    by: d.deleted_by ? `${d.deleted_by.type} ${d.deleted_by.id.slice(0, 8)}` : "",
+                })),
+                [
+                    { key: "path", header: "Path", width: 35 },
+                    { key: "deleted", header: "Deleted" },
+                    { key: "by", header: "By" },
+                    { key: "versions", header: "Versions" },
+                    { key: "until", header: "Restorable until" },
+                ],
+            );
+        } catch (err) {
+            handleError(err);
+        }
+    });
+
+secretCommand
     .command("rotate <path> [value]")
     .description("Rotate a secret. With --generate, the server creates a random value.")
     .option("-v, --vault <id>", "Vault ID")
