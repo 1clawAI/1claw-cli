@@ -96,14 +96,23 @@ approvalCommand
 
 approvalCommand
     .command("status <id>")
-    .description("Poll lightweight approval status (agent token only)")
+    .description("Approval status (agent token only); includes the signed receipt once decided")
+    .option("--wait <seconds>", "Wait up to this many seconds (max 30) for a decision")
     .option("--json", "Output as JSON")
     .action(async (id: string, opts) => {
         try {
             requireToken();
-            const result = await api<{ status: string; expires_at?: string | null }>(
-                `/approvals/${id}/status`,
-            );
+            const wait = opts.wait ? Math.min(30, Math.max(0, parseInt(opts.wait, 10) || 0)) : 0;
+            const result = await api<{
+                status: string;
+                expires_at?: string | null;
+                risk_tier?: number;
+                decided_by?: string | null;
+                decided_at?: string | null;
+                auth_method?: string | null;
+                receipt?: string | null;
+                receipt_kid?: string | null;
+            }>(`/approvals/${id}/status${wait ? `?wait=${wait}` : ""}`);
             if (opts.json) {
                 printJson(result);
                 return;
@@ -116,7 +125,15 @@ approvalCommand
                         ? new Date(result.expires_at).toLocaleString()
                         : "—",
                 ],
+                ...(result.decided_at
+                    ? ([
+                          ["Decided", new Date(result.decided_at).toLocaleString()],
+                          ["Checked by", result.auth_method ?? "—"],
+                          ["Receipt key", result.receipt_kid ?? "—"],
+                      ] as [string, string][])
+                    : []),
             ]);
+            if (result.receipt) console.log(`\nReceipt (verify offline; --json for scripts):\n${result.receipt}`);
         } catch (e) {
             handleError(e);
         }
