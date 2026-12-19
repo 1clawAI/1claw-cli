@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { spawn } from "node:child_process";
-import { open, readFile } from "node:fs/promises";
+import { open, readFile, rename, rm } from "node:fs/promises";
 import { unlinkSync } from "node:fs";
 import chalk from "chalk";
 import ora from "ora";
@@ -213,14 +213,21 @@ envCommand
             }
 
             if (opts.output) {
-                // Owner-only, like the CLI's other files. chmod before writing so an
-                // existing 0644 file never holds the new values while readable.
-                const file = await open(opts.output, "w", 0o600);
+                // Owner-only, like the CLI's other files. A new file renamed into place,
+                // so a reader holding the old file open never sees the new values and a
+                // failed write leaves the old file as it was.
+                const tmp = `${opts.output}.${process.pid}.tmp`;
+                const file = await open(tmp, "wx", 0o600);
                 try {
-                    await file.chmod(0o600);
-                    await file.writeFile(output);
-                } finally {
-                    await file.close();
+                    try {
+                        await file.writeFile(output);
+                    } finally {
+                        await file.close();
+                    }
+                    await rename(tmp, opts.output);
+                } catch (err) {
+                    await rm(tmp, { force: true });
+                    throw err;
                 }
                 printSuccess(
                     `Wrote ${Object.keys(values).length} variables to ${opts.output}`,

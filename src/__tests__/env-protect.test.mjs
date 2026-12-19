@@ -13,7 +13,7 @@ import test from "node:test";
 import assert from "node:assert";
 import http from "node:http";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -628,14 +628,21 @@ test("env pull -o writes an owner-only file, also over an existing 0644 one", as
   const vault = await mockVault();
   const dir = mkdtempSync(join(tmpdir(), "pull-"));
   const env = { ONECLAW_API_URL: vault.url, ONECLAW_TOKEN: "test-token", ONECLAW_VAULT_ID: vid(1), HOME: dir };
+  writeFileSync(join(dir, "old.env"), "STALE=1\n", { mode: 0o644 });
+  // Someone who opened the file while it was 0644 keeps that handle.
+  const held = openSync(join(dir, "old.env"), "r");
   try {
-    writeFileSync(join(dir, "old.env"), "STALE=1\n", { mode: 0o644 });
     for (const name of ["new.env", "old.env"]) {
       const out = await run(["env", "pull", "-o", name], dir, env);
       assert.strictEqual(out.code, 0, out.out);
       assert.strictEqual(statSync(join(dir, name)).mode & 0o777, 0o600, name);
     }
+    assert.notStrictEqual(readFileSync(join(dir, "old.env"), "utf8"), "STALE=1\n");
+    const buf = Buffer.alloc(64);
+    assert.strictEqual(buf.toString("utf8", 0, readSync(held, buf, 0, 64, 0)), "STALE=1\n");
+    assert.deepStrictEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
   } finally {
+    closeSync(held);
     vault.server.close();
   }
 });
