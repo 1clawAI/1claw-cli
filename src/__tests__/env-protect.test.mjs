@@ -623,3 +623,19 @@ test("ids from a committed project.json must be UUIDs before they reach an API p
     vault.server.close();
   }
 });
+
+test("env pull -o writes an owner-only file, also over an existing 0644 one", async () => {
+  const vault = await mockVault();
+  const dir = mkdtempSync(join(tmpdir(), "pull-"));
+  const env = { ONECLAW_API_URL: vault.url, ONECLAW_TOKEN: "test-token", ONECLAW_VAULT_ID: vid(1), HOME: dir };
+  try {
+    writeFileSync(join(dir, "old.env"), "STALE=1\n", { mode: 0o644 });
+    for (const name of ["new.env", "old.env"]) {
+      const out = await run(["env", "pull", "-o", name], dir, env);
+      assert.strictEqual(out.code, 0, out.out);
+      assert.strictEqual(statSync(join(dir, name)).mode & 0o777, 0o600, name);
+    }
+  } finally {
+    vault.server.close();
+  }
+});
