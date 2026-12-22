@@ -554,6 +554,7 @@ Secrets are what bindings point at, so an agent can call an API without the key:
             // The whole app: remember its bindings, and retire the encrypted file once nothing depends on it.
             let retired = false;
             const failed = results.some((r) => r.result.startsWith("failed"));
+            if (failed) process.exitCode = 1;
             const leftOut = [
                 ...routes.filter((r) => r.to === "skip" && r.why !== "binding URL").map((r) => r.key),
                 ...urlValuesKept,

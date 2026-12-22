@@ -181,6 +181,7 @@ async function runImport(
         );
     }
     if (failed > 0) {
+        process.exitCode = 1;
         printWarning(`${failed} secret${failed > 1 ? "s" : ""} failed to import.`);
     }
     console.log();

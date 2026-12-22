@@ -94,3 +94,11 @@ test("import --force does not need to list", () =>
     assert.strictEqual(r.code, 0, r.stderr);
     assert.deepStrictEqual(vault.puts, ["KEEP"]);
   }));
+
+test("import and env import exit non-zero when a write fails", () =>
+  withVault({ putStatus: 500 }, async (vault) => {
+    for (const args of [["import", "a.env"], ["env", "import", "a.env"], ["env", "import", "a.env", "--json"]]) {
+      const r = await run(vault, args, { "a.env": "A=1\n" });
+      assert.strictEqual(r.code, 1, args.join(" "));
+    }
+  }));
