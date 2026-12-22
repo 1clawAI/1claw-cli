@@ -115,7 +115,10 @@ secretCommand
             requireToken();
             const vaultId = resolveVaultId(opts);
 
-            const ver = opts.version ? parseInt(opts.version, 10) : undefined;
+            if (opts.version !== undefined && !/^[1-9]\d*$/.test(opts.version)) {
+                throw new Error(`--version takes a positive whole number, not "${opts.version}"`);
+            }
+            const ver = opts.version ? Number(opts.version) : undefined;
             const url = ver
                 ? `/vaults/${vaultId}/secret-version/${encodeURIComponent(path)}/${ver}`
                 : `/vaults/${vaultId}/secrets/${encodeURIComponent(path)}`;

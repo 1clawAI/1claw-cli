@@ -152,3 +152,12 @@ test("--prefix with --environment is refused, not ignored", () =>
       assert.match(r.stderr, /--prefix/);
     }
   }));
+
+test("secret get --version takes a positive integer only", () =>
+  withVault({ secrets: { A: "latest" } }, async (vault) => {
+    for (const bad of ["abc", "0", "1.5", "2x"]) {
+      const r = await run(vault, ["secret", "get", "A", "--version", bad, "--quiet"]);
+      assert.strictEqual(r.code, 1, bad);
+      assert.strictEqual(r.stdout, "", bad);
+    }
+  }));
