@@ -57,6 +57,7 @@ async function mockVault({ secrets = {}, listStatus = 200, putStatus = 200 } = {
 /** Run the CLI in an empty folder that holds `files`. */
 async function run(vault, args, files = {}) {
   const dir = mkdtempSync(join(tmpdir(), "cli-"));
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a temp folder, names from this file
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   const env = {
     ...process.env,
