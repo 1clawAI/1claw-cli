@@ -142,3 +142,13 @@ test("env pull -f dotenv output parses back to the same values", () =>
     assert.match(r.stdout, /^PLAIN=abc$/m);
     assert.match(r.stdout, /^JSON_VALUE='\{"a":"b c"\}'$/m);
   }));
+
+test("--prefix with --environment is refused, not ignored", () =>
+  withVault({ secrets: { A: "1" } }, async (vault) => {
+    for (const args of [["env", "pull"], ["env", "run"]]) {
+      const tail = args[1] === "run" ? ["--", process.execPath, "-e", ""] : [];
+      const r = await run(vault, [...args, "-e", "production", "--prefix", "api/", ...tail]);
+      assert.strictEqual(r.code, 1, args.join(" "));
+      assert.match(r.stderr, /--prefix/);
+    }
+  }));

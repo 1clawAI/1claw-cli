@@ -72,6 +72,9 @@ interface EnvResolveResponse {
 
 const DEFAULT_ENVIRONMENTS = ["production", "preview", "development"];
 
+const PREFIX_WITH_ENV_VARS =
+    "--prefix filters vault secrets only. It cannot be used with --environment, or in a project set up by env import.";
+
 function validateEnvironment(env: string | undefined): string | undefined {
     if (!env) return undefined;
     return env;
@@ -173,6 +176,7 @@ envCommand
             requireToken();
             const vaultId = resolveVaultId(opts);
             const env = validateEnvironment(opts.environment);
+            if (env && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
 
             const spinner = ora("Fetching secrets…").start();
 
@@ -660,12 +664,14 @@ envCommand
             const project = readProject();
             if (project?.data.agent_id && !opts.vault) {
                 const agentKey = readAgentKey(project.root);
+                if (agentKey && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
                 if (agentKey) return await runAsApp(project.data, agentKey, commandParts, opts.environment);
                 if (project.data.bindings?.length) throw new Error("No ONECLAW_AGENT_API_KEY in .env");
             }
             const token = requireToken();
             const vaultId = resolveVaultId(opts);
             const env = validateEnvironment(opts.environment);
+            if (env && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
 
             let envVars: Record<string, string> | null = null;
             let source = "api";
