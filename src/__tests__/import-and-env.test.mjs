@@ -102,3 +102,10 @@ test("import and env import exit non-zero when a write fails", () =>
       assert.strictEqual(r.code, 1, args.join(" "));
     }
   }));
+
+test("env run leaves stdout to the wrapped command", () =>
+  withVault({ secrets: { A: "1" } }, async (vault) => {
+    const r = await run(vault, ["env", "run", "-e", "production", "--", process.execPath, "-e", "console.log('{}')"]);
+    assert.strictEqual(r.stdout, "{}\n");
+    assert.match(r.stderr, /Loaded 1 secrets/);
+  }));

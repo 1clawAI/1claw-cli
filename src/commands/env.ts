@@ -9,6 +9,7 @@ import { api, ApiError } from "../client.js";
 import { requireToken, resolveVaultId, handleError } from "../middleware.js";
 import {
     printSuccess,
+    printNotice,
     printInfo,
     printWarning,
     printError,
@@ -631,7 +632,7 @@ async function runAsApp(project: ProjectFile, agentKey: string, commandParts: st
         proxied.push(b.name);
     }
     const names = Object.keys(vars).length;
-    printSuccess(
+    printNotice(
         `Running as ${chalk.bold(project.agent_name ?? agentId)}: ${names} env var${names === 1 ? "" : "s"} from the vault` +
             (proxied.length ? `, binding${proxied.length === 1 ? "" : "s"} ${proxied.join(", ")}` : ""),
     );
@@ -691,7 +692,7 @@ envCommand
             const count = Object.keys(envVars).length;
             const sourceLabel =
                 source === "cache" ? chalk.dim("(cached)") : chalk.dim("(api)");
-            printSuccess(
+            printNotice(
                 `Loaded ${count} secrets ${sourceLabel}. Running command…`,
             );
 
