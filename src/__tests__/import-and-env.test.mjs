@@ -13,6 +13,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { parseEnv } from "../../dist/src/lib/env-file.js";
+
 const CLI = resolve("dist/bin/1claw.js");
 const VAULT = "00000000-0000-4000-8000-000000000001";
 
@@ -115,4 +117,28 @@ test("env run exits 127 for a command that does not exist", () =>
     const r = await run(vault, ["env", "run", "-e", "production", "--", "no-such-command-1claw"]);
     assert.strictEqual(r.code, 127, r.stderr);
     assert.doesNotMatch(r.stderr, /Unhandled/);
+  }));
+
+const AWKWARD = {
+  PLAIN: "abc",
+  PEM: "-----BEGIN-----\nabc\n-----END-----",
+  JSON_VALUE: '{"a":"b c"}',
+  HASH: "a #b",
+  BOTH_QUOTES: `it's "quoted"`,
+  BACKSLASH: "trailing\\",
+  SPACES: "  padded  ",
+  LEADING_QUOTE: '"half',
+  CR: "a\r\nb",
+  SPACE_BEFORE_NEWLINE: "a \nb",
+  EMPTY: "",
+};
+
+test("env pull -f dotenv output parses back to the same values", () =>
+  withVault({ secrets: AWKWARD }, async (vault) => {
+    const r = await run(vault, ["env", "pull", "-e", "production"]);
+    assert.strictEqual(r.code, 0, r.stderr);
+    assert.deepStrictEqual(Object.fromEntries(parseEnv(r.stdout).map((e) => [e.key, e.value])), AWKWARD);
+    // Values that already worked in other dotenv readers stay as they were.
+    assert.match(r.stdout, /^PLAIN=abc$/m);
+    assert.match(r.stdout, /^JSON_VALUE='\{"a":"b c"\}'$/m);
   }));

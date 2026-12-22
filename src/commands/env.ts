@@ -28,7 +28,7 @@ import {
 } from "../local-cache.js";
 import { getToken } from "../config.js";
 import { promptHiddenValue } from "../lib/hidden-input.js";
-import { parseEnv } from "../lib/env-file.js";
+import { formatEnvLine, parseEnv } from "../lib/env-file.js";
 import { defaultEnvFile, loadEnvFile } from "../lib/env-source.js";
 import { readEnvelope } from "../lib/env-file.js";
 import { formatEnvNames, scanEnvNames, writeEnvNamesJson } from "../lib/env-names.js";
@@ -205,10 +205,7 @@ envCommand
                 default:
                     output =
                         Object.entries(values)
-                            .map(
-                                ([k, v]) =>
-                                    `${k}=${v.includes(" ") ? `"${v}"` : v}`,
-                            )
+                            .map(([k, v]) => formatEnvLine(k, v))
                             .join("\n") + "\n";
                     break;
             }
