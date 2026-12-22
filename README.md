@@ -1187,6 +1187,18 @@ Files written before v0.59.10 used PBKDF2 at 100k iterations. They still open, a
 
 Vault file: `~/.config/1claw/local-vault.enc` (0600 permissions, safe to back up).
 
+**Scripting / CI / agents.** Every command that needs the passphrase reads
+`ONECLAW_VAULT_PASSPHRASE` from the environment before prompting, so the local
+vault works with no terminal:
+
+```bash
+ONECLAW_VAULT_PASSPHRASE="$MY_PASSPHRASE" 1claw local init
+ONECLAW_VAULT_PASSPHRASE="$MY_PASSPHRASE" 1claw local add STRIPE_KEY --value "$KEY"
+```
+
+When the variable is unset and there is no terminal, the command exits with a
+clear error instead of hanging or crashing.
+
 **Forgot your passphrase?** The vault is encrypted with a passphrase-derived key, so there is no recovery of the contents. To start over, run `1claw local destroy --force` (no passphrase required — it also stops any running daemon holding the old vault), then `1claw local init`.
 
 ## Browser Bridge (`browser`)

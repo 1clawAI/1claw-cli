@@ -121,6 +121,7 @@ the crypto pattern.
 1claw local sync              # Push local secrets to cloud vault
 1claw local sync --pull       # Pull cloud secrets into local vault
 1claw local status            # Show vault info (count, last sync, etc.)
+# Non-interactive: set ONECLAW_VAULT_PASSPHRASE and no command prompts for it.
 ```
 
 ## Sync Model

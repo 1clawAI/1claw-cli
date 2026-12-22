@@ -36,6 +36,29 @@ import {
 const MIN_PASSPHRASE_LENGTH = 8;
 
 async function promptPassphrase(confirm = false): Promise<string> {
+    // Scripted / CI / agent use: take the passphrase from the environment so
+    // `1claw local init` and unlock work without a terminal. Without this the
+    // inquirer prompt aborted with "User force closed the prompt with 0 null"
+    // the moment stdin was not a TTY, which made the local vault unusable from
+    // agents and CI — the exact use case agents and CI are the target for.
+    const fromEnv = process.env.ONECLAW_VAULT_PASSPHRASE;
+    if (fromEnv) {
+        if (fromEnv.length < MIN_PASSPHRASE_LENGTH) {
+            printError(
+                `ONECLAW_VAULT_PASSPHRASE must be at least ${MIN_PASSPHRASE_LENGTH} characters.`,
+            );
+            process.exit(1);
+        }
+        // A confirmation step is meaningless when the value comes from the
+        // environment, so return it directly for both init and unlock.
+        return fromEnv;
+    }
+    if (!process.stdin.isTTY) {
+        printError(
+            "No terminal available to prompt for a passphrase. Set ONECLAW_VAULT_PASSPHRASE to run this non-interactively (agents, CI).",
+        );
+        process.exit(1);
+    }
     const { passphrase } = await inquirer.prompt([
         {
             type: "password",
