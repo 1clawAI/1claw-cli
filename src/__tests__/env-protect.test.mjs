@@ -12,8 +12,8 @@
 import test from "node:test";
 import assert from "node:assert";
 import http from "node:http";
-import { execFile } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -643,6 +643,37 @@ test("env pull -o writes an owner-only file, also over an existing 0644 one", as
     assert.deepStrictEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
   } finally {
     closeSync(held);
+    vault.server.close();
+  }
+});
+
+test("env pull -o keeps a symlink and writes into a pipe as it is", async () => {
+  const vault = await mockVault();
+  const dir = mkdtempSync(join(tmpdir(), "pull-"));
+  const env = { ONECLAW_API_URL: vault.url, ONECLAW_TOKEN: "test-token", ONECLAW_VAULT_ID: vid(1), HOME: dir };
+  writeFileSync(join(dir, "shared.env"), "STALE=1\n", { mode: 0o644 });
+  symlinkSync("shared.env", join(dir, ".env"));
+  symlinkSync("later.env", join(dir, "dangling.env"));
+  execFileSync("mkfifo", [join(dir, "pipe")]);
+  // Open for reading and writing, so neither side waits for the other.
+  const pipe = openSync(join(dir, "pipe"), "r+");
+  try {
+    for (const name of [".env", "dangling.env", "pipe"]) {
+      const out = await run(["env", "pull", "-o", name], dir, env);
+      assert.strictEqual(out.code, 0, out.out);
+    }
+    const written = readFileSync(join(dir, "shared.env"), "utf8");
+    assert.ok(lstatSync(join(dir, ".env")).isSymbolicLink());
+    assert.notStrictEqual(written, "STALE=1\n");
+    assert.strictEqual(statSync(join(dir, "shared.env")).mode & 0o777, 0o600);
+    assert.ok(lstatSync(join(dir, "dangling.env")).isSymbolicLink());
+    assert.strictEqual(readFileSync(join(dir, "later.env"), "utf8"), written);
+    assert.strictEqual(statSync(join(dir, "later.env")).mode & 0o777, 0o600);
+    assert.ok(statSync(join(dir, "pipe")).isFIFO());
+    const buf = Buffer.alloc(4096);
+    assert.strictEqual(buf.toString("utf8", 0, readSync(pipe, buf, 0, 4096, null)), written);
+  } finally {
+    closeSync(pipe);
     vault.server.close();
   }
 });
