@@ -636,8 +636,16 @@ async function runAsApp(project: ProjectFile, agentKey: string, commandParts: st
         `Running as ${chalk.bold(project.agent_name ?? agentId)}: ${names} env var${names === 1 ? "" : "s"} from the vault` +
             (proxied.length ? `, binding${proxied.length === 1 ? "" : "s"} ${proxied.join(", ")}` : ""),
     );
-    const [cmd, ...args] = commandParts;
-    const child = spawn(cmd, args, { stdio: "inherit", env: childEnv });
+    runChild(commandParts, childEnv);
+}
+
+/** Run the wrapped command and exit with its status. */
+function runChild([cmd, ...args]: string[], env: NodeJS.ProcessEnv): void {
+    const child = spawn(cmd, args, { stdio: "inherit", env });
+    child.on("error", (err: NodeJS.ErrnoException) => {
+        printError(err.message);
+        process.exit(err.code === "ENOENT" ? 127 : 126);
+    });
     child.on("exit", (code) => process.exit(code ?? 1));
 }
 
@@ -696,15 +704,7 @@ envCommand
                 `Loaded ${count} secrets ${sourceLabel}. Running command…`,
             );
 
-            const [cmd, ...args] = commandParts;
-            const child = spawn(cmd, args, {
-                stdio: "inherit",
-                env: { ...process.env, ...envVars },
-            });
-
-            child.on("exit", (code) => {
-                process.exit(code ?? 1);
-            });
+            runChild(commandParts, { ...process.env, ...envVars });
         } catch (err) {
             handleError(err);
         }

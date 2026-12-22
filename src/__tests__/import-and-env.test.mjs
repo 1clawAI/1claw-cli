@@ -109,3 +109,10 @@ test("env run leaves stdout to the wrapped command", () =>
     assert.strictEqual(r.stdout, "{}\n");
     assert.match(r.stderr, /Loaded 1 secrets/);
   }));
+
+test("env run exits 127 for a command that does not exist", () =>
+  withVault({ secrets: {} }, async (vault) => {
+    const r = await run(vault, ["env", "run", "-e", "production", "--", "no-such-command-1claw"]);
+    assert.strictEqual(r.code, 127, r.stderr);
+    assert.doesNotMatch(r.stderr, /Unhandled/);
+  }));
