@@ -100,25 +100,27 @@ async function runImport(
 
     const vaultId = resolveVaultId(opts);
 
-    // Check for existing secrets
-    const spinner = ora("Checking for existing secrets...").start();
-    let existingPaths: Set<string>;
-    try {
-        const res = await api<{ secrets: { path: string }[] }>(
-            `/vaults/${vaultId}/secrets`,
-        );
-        existingPaths = new Set((res.secrets ?? []).map((s) => s.path));
-    } catch {
-        existingPaths = new Set();
+    // Without the list there is no telling what a write would replace, so a
+    // failed check stops the import. --force replaces anyway and skips it.
+    let existingPaths = new Set<string>();
+    if (!opts.force) {
+        const spinner = ora("Checking for existing secrets...").start();
+        try {
+            const res = await api<{ secrets: { path: string }[] }>(
+                `/vaults/${vaultId}/secrets`,
+            );
+            existingPaths = new Set((res.secrets ?? []).map((s) => s.path));
+        } finally {
+            spinner.stop();
+        }
     }
-    spinner.stop();
 
     const toImport: typeof entries = [];
     const skipped: string[] = [];
 
     for (const entry of entries) {
         const path = prefix + entry.key;
-        if (existingPaths.has(path) && !opts.force) {
+        if (existingPaths.has(path)) {
             skipped.push(path);
         } else {
             toImport.push(entry);
