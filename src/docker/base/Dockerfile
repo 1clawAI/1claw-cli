@@ -16,7 +16,11 @@ FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf0
 ARG ONECLAW_BASE_VERSION=dev
 LABEL org.1claw.base-version=$ONECLAW_BASE_VERSION
 
-RUN apk add --no-cache curl tini
+# `apk upgrade` first: the pinned base layer is frozen between Renovate digest
+# bumps, so packages already installed in the image (e.g. busybox) do not pick
+# up Alpine security fixes from `apk add` alone. Upgrading installed packages
+# here closes OS-package CVEs (e.g. CVE-2026-124747 in busybox) between rebuilds.
+RUN apk upgrade --no-cache && apk add --no-cache curl tini
 
 WORKDIR /app
 
