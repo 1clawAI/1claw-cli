@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { spawn } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { unlinkSync } from "node:fs";
 import chalk from "chalk";
 import ora from "ora";
@@ -213,7 +213,31 @@ envCommand
             }
 
             if (opts.output) {
-                await writeFile(opts.output, output);
+                const existing = await stat(opts.output).catch(() => null);
+                if (!existing?.isFile()) {
+                    // A new file (also through a symlink whose target is missing),
+                    // a pipe or a device: nothing old to protect.
+                    await writeFile(opts.output, output, { mode: 0o600 });
+                } else {
+                    // Owner-only, like the CLI's other files. A new file renamed into
+                    // place, so a reader holding the old file open never sees the new
+                    // values and a failed write leaves the old file as it was. A
+                    // symlink stays: its target is what gets replaced.
+                    const dest = await realpath(opts.output);
+                    const tmp = `${dest}.${process.pid}.tmp`;
+                    const file = await open(tmp, "wx", 0o600);
+                    try {
+                        try {
+                            await file.writeFile(output);
+                        } finally {
+                            await file.close();
+                        }
+                        await rename(tmp, dest);
+                    } catch (err) {
+                        await rm(tmp, { force: true });
+                        throw err;
+                    }
+                }
                 printSuccess(
                     `Wrote ${Object.keys(values).length} variables to ${opts.output}`,
                 );
