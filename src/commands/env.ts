@@ -9,6 +9,7 @@ import { api, ApiError } from "../client.js";
 import { requireToken, resolveVaultId, handleError } from "../middleware.js";
 import {
     printSuccess,
+    printNotice,
     printInfo,
     printWarning,
     printError,
@@ -27,7 +28,7 @@ import {
 } from "../local-cache.js";
 import { getToken } from "../config.js";
 import { promptHiddenValue } from "../lib/hidden-input.js";
-import { parseEnv } from "../lib/env-file.js";
+import { formatEnvLine, parseEnv } from "../lib/env-file.js";
 import { defaultEnvFile, loadEnvFile } from "../lib/env-source.js";
 import { readEnvelope } from "../lib/env-file.js";
 import { formatEnvNames, scanEnvNames, writeEnvNamesJson } from "../lib/env-names.js";
@@ -70,6 +71,9 @@ interface EnvResolveResponse {
 }
 
 const DEFAULT_ENVIRONMENTS = ["production", "preview", "development"];
+
+const PREFIX_WITH_ENV_VARS =
+    "--prefix filters vault secrets only. It cannot be used with --environment, or in a project set up by env import.";
 
 function validateEnvironment(env: string | undefined): string | undefined {
     if (!env) return undefined;
@@ -172,6 +176,7 @@ envCommand
             requireToken();
             const vaultId = resolveVaultId(opts);
             const env = validateEnvironment(opts.environment);
+            if (env && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
 
             const spinner = ora("Fetching secrets…").start();
 
@@ -204,10 +209,7 @@ envCommand
                 default:
                     output =
                         Object.entries(values)
-                            .map(
-                                ([k, v]) =>
-                                    `${k}=${v.includes(" ") ? `"${v}"` : v}`,
-                            )
+                            .map(([k, v]) => formatEnvLine(k, v))
                             .join("\n") + "\n";
                     break;
             }
@@ -554,6 +556,7 @@ Secrets are what bindings point at, so an agent can call an API without the key:
             // The whole app: remember its bindings, and retire the encrypted file once nothing depends on it.
             let retired = false;
             const failed = results.some((r) => r.result.startsWith("failed"));
+            if (failed) process.exitCode = 1;
             const leftOut = [
                 ...routes.filter((r) => r.to === "skip" && r.why !== "binding URL").map((r) => r.key),
                 ...urlValuesKept,
@@ -630,12 +633,20 @@ async function runAsApp(project: ProjectFile, agentKey: string, commandParts: st
         proxied.push(b.name);
     }
     const names = Object.keys(vars).length;
-    printSuccess(
+    printNotice(
         `Running as ${chalk.bold(project.agent_name ?? agentId)}: ${names} env var${names === 1 ? "" : "s"} from the vault` +
             (proxied.length ? `, binding${proxied.length === 1 ? "" : "s"} ${proxied.join(", ")}` : ""),
     );
-    const [cmd, ...args] = commandParts;
-    const child = spawn(cmd, args, { stdio: "inherit", env: childEnv });
+    runChild(commandParts, childEnv);
+}
+
+/** Run the wrapped command and exit with its status. */
+function runChild([cmd, ...args]: string[], env: NodeJS.ProcessEnv): void {
+    const child = spawn(cmd, args, { stdio: "inherit", env });
+    child.on("error", (err: NodeJS.ErrnoException) => {
+        printError(err.message);
+        process.exit(err.code === "ENOENT" ? 127 : 126);
+    });
     child.on("exit", (code) => process.exit(code ?? 1));
 }
 
@@ -653,12 +664,14 @@ envCommand
             const project = readProject();
             if (project?.data.agent_id && !opts.vault) {
                 const agentKey = readAgentKey(project.root);
+                if (agentKey && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
                 if (agentKey) return await runAsApp(project.data, agentKey, commandParts, opts.environment);
                 if (project.data.bindings?.length) throw new Error("No ONECLAW_AGENT_API_KEY in .env");
             }
             const token = requireToken();
             const vaultId = resolveVaultId(opts);
             const env = validateEnvironment(opts.environment);
+            if (env && opts.prefix) throw new Error(PREFIX_WITH_ENV_VARS);
 
             let envVars: Record<string, string> | null = null;
             let source = "api";
@@ -690,19 +703,11 @@ envCommand
             const count = Object.keys(envVars).length;
             const sourceLabel =
                 source === "cache" ? chalk.dim("(cached)") : chalk.dim("(api)");
-            printSuccess(
+            printNotice(
                 `Loaded ${count} secrets ${sourceLabel}. Running command…`,
             );
 
-            const [cmd, ...args] = commandParts;
-            const child = spawn(cmd, args, {
-                stdio: "inherit",
-                env: { ...process.env, ...envVars },
-            });
-
-            child.on("exit", (code) => {
-                process.exit(code ?? 1);
-            });
+            runChild(commandParts, { ...process.env, ...envVars });
         } catch (err) {
             handleError(err);
         }

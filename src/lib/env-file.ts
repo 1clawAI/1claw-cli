@@ -75,6 +75,18 @@ export function parseEnv(content: string): EnvEntry[] {
     return entries;
 }
 
+/**
+ * One `KEY=value` line that `parseEnv` reads back unchanged. A value is quoted only when it has to
+ * be, and in single quotes when it can be, because every dotenv reader takes those literally.
+ */
+export function formatEnvLine(key: string, value: string): string {
+    if (!/[\s#]|^["'`]/.test(value)) return `${key}=${value}`;
+    // Not these: a `'` would end the string, and `parseEnv` rewrites `\r` and trims the end of the first line.
+    if (!/['\r]|^.*[^\S\n]\n/.test(value)) return `${key}='${value}'`;
+    const escaped = value.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+    return `${key}="${escaped}"`;
+}
+
 /** The closing quote on the line starting at `from`: the last one followed only by whitespace or a `#` comment. */
 function findClosingQuote(s: string, quote: string, from: number): number {
     const end = s.indexOf("\n", from) < 0 ? s.length : s.indexOf("\n", from);
