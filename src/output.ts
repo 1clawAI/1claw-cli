@@ -91,6 +91,11 @@ export function printSuccess(msg: string): void {
     console.log(chalk.green("✓") + " " + msg);
 }
 
+/** A success line on stderr, for commands whose stdout belongs to another program. */
+export function printNotice(msg: string): void {
+    console.error(chalk.green("✓") + " " + msg);
+}
+
 export function printWarning(msg: string): void {
     console.log(chalk.yellow("⚠") + " " + msg);
 }
