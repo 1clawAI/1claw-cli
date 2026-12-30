@@ -413,7 +413,7 @@ Counterfactual Safe accounts derived from agent EOA owners. On-chain deploy/modu
 ```bash
 1claw agent accounts list <agent-id>
 1claw agent accounts migrate <agent-id> --chain ethereum [--deprecate-eoa]
-1claw agent accounts deprecate-eoa <agent-id> --chain ethereum
+1claw agent accounts deprecate-eoa <agent-id> ethereum
 
 1claw safe module-registry ethereum         # Public Guard + Zodiac addresses
 1claw safe sync-allowances                  # Org admin: compile allowance drift report
@@ -448,10 +448,10 @@ Order prepaid and gift cards via x402 micropayments. The agent's USDC signing ke
 
 ```bash
 # Order a prepaid card ($5 USD)
-1claw card order <agent-id> --kind prepaid --amount 5.00
+1claw card order --agent <agent-id> --kind prepaid --amount 5.00
 
 # Order a gift card
-1claw card order <agent-id> --kind gift_card --amount 25.00 --server-id <laso-server-id>
+1claw card order --agent <agent-id> --kind gift_card --amount 25.00 --server-id <laso-server-id>
 
 # List cards (masked — last4 only)
 1claw card list
@@ -469,16 +469,10 @@ Order prepaid and gift cards via x402 micropayments. The agent's USDC signing ke
 1claw card refresh <card-id>
 
 # Import a card manually (human-only)
-1claw card import --pan 4111111111111111 --cvv 123 --exp-month 12 --exp-year 2028 --brand visa --currency USD
+1claw card import --pan 4111111111111111 --cvv 123 --exp-month 12 --exp-year 2028 --brand visa
 ```
 
-Ordering guardrails (human-set per agent):
-
-```bash
-1claw agent update <agent-id> --cards-enabled true
-1claw agent update <agent-id> --card-max-order-usd 100
-1claw agent update <agent-id> --card-daily-limit-usd 500
-```
+Ordering guardrails are set per agent by a human. `agent update` has no flags for them, so send `cards_enabled`, `card_max_order_usd` and `card_daily_limit_usd` to `PATCH /v1/agents/{agent_id}`.
 
 ### Execution Intents (bindings)
 
@@ -581,7 +575,7 @@ Common options for `submit` and `sign`:
 
 `list` and `get` accept `--include-signed-tx` to include the raw signed transaction in the response.
 
-**Non-EVM chains** (Bitcoin, Solana, XRP, Cardano, Tron) use the same `submit` / `sign` commands with chain-specific flags instead of `--to` / `--value`:
+**Non-EVM chains** (Bitcoin, Solana, XRP, Cardano, Tron) use the same `submit` / `sign` commands. `--value` is in the chain's native unit:
 
 ```bash
 # Solana devnet — native SOL transfer (sign-only)
@@ -590,42 +584,32 @@ Common options for `submit` and `sign`:
   --to <recipient-base58> \
   --value 0.001
 
-# Bitcoin testnet — fee rate optional (sat/vByte)
+# Bitcoin testnet
 1claw agent tx submit <agent-id> \
   --chain bitcoin-testnet \
   --to <bech32-address> \
-  --value 0.00001 \
-  --fee-rate-sat-per-vbyte 5
+  --value 0.00001
 
-# XRP — simple Payment with optional destination tag
+# XRP testnet
 1claw agent tx submit <agent-id> \
   --chain xrp-testnet \
   --to r... \
-  --value 1 \
-  --destination-tag 12345
+  --value 1
 
-# XRP — arbitrary XRPL transaction type via --xrpl-tx-json
-# Supports 30+ types: TrustSet, OfferCreate, NFTokenMint, AMMCreate, EscrowCreate, etc.
-1claw agent tx submit <agent-id> \
-  --chain xrp \
-  --xrpl-tx-json '{"TransactionType":"TrustSet","LimitAmount":{"currency":"USD","issuer":"rIssuer...","value":"100"}}'
-
-# Tron — optional fee limit (sun)
+# Tron
 1claw agent tx submit <agent-id> \
   --chain tron-shasta \
   --to T... \
-  --value 1 \
-  --fee-limit-sun 10000000
+  --value 1
 
-# Cardano preprod — optional TTL (slots)
+# Cardano preprod
 1claw agent tx submit <agent-id> \
   --chain cardano-preprod \
   --to addr_test1... \
-  --value 1.5 \
-  --ttl 3600
+  --value 1.5
 ```
 
-Supported non-EVM chain names match the chain registry (`bitcoin`, `bitcoin-testnet`, `solana`, `solana-devnet`, `xrp`, `xrp-testnet`, `cardano`, `cardano-preprod`, `tron`, `tron-shasta`). SPL (Solana) and TRC-20 (Tron) token transfers accept `--token-mint` and `--token-decimals`.
+Supported non-EVM chain names match the chain registry (`bitcoin`, `bitcoin-testnet`, `solana`, `solana-devnet`, `xrp`, `xrp-testnet`, `cardano`, `cardano-preprod`, `tron`, `tron-shasta`). The CLI has no flags for chain-specific fields: `fee_rate_sat_per_vbyte`, `destination_tag`, `xrpl_tx_json`, `fee_limit_sun`, `ttl`, `token_mint` and `token_decimals`. To set one, call `POST /v1/agents/{agent_id}/transactions` or use the TypeScript or Python SDK.
 
 ### Signing Keys (Multi-Chain)
 
@@ -785,8 +769,8 @@ Create, sign, and execute Safe multisig transaction proposals.
 
 ```bash
 1claw contract-abi list                        # List org contract ABIs
-1claw contract-abi create --chain ethereum \
-  --address 0x... --abi-file ./erc20.json      # Register an ABI
+1claw contract-abi upload --chain ethereum \
+  --address 0x... --file ./erc20.json          # Register an ABI
 1claw contract-abi delete <id>                 # Remove from registry
 ```
 
@@ -795,7 +779,7 @@ Create, sign, and execute Safe multisig transaction proposals.
 ```bash
 1claw pending-approval list                    # List pending approvals
 1claw pending-approval get <id>                # Details + signatures
-1claw pending-approval approve <id> --decision approve --payload-hash <hash> [--credential-type passkey]
+1claw pending-approval approve <id> --payload-hash <hash> [--reason <reason>]
 1claw pending-approval execute <id>            # Execute approved action (human)
 1claw pending-approval cancel <id>             # Cancel pending approval
 ```
@@ -1150,7 +1134,7 @@ Browse the public agent directory and manage agent discoverability.
 
 ```bash
 1claw directory search                         # Browse all discoverable agents
-1claw directory search --query "trading bot"   # Search by keyword
+1claw directory search "trading bot"           # Search by keyword
 1claw directory search --tags defi,solana       # Filter by tags
 1claw directory card <agent-id>                # View an agent's public card
 ```
