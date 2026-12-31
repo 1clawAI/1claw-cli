@@ -18,6 +18,7 @@ import {
 } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { formatEnvLine } from "./lib/env-file.js";
 
 const CONFIG_DIR =
     process.env.ONECLAW_CONFIG_DIR || join(homedir(), ".config", "1claw");
@@ -275,10 +276,7 @@ export function deleteVault(): boolean {
 
 export function exportAsEnv(vault: LocalVaultData): string {
     return Object.entries(vault.secrets)
-        .map(([name, s]) => {
-            const val = s.value.includes(" ") ? `"${s.value}"` : s.value;
-            return `${name}=${val}`;
-        })
+        .map(([name, s]) => formatEnvLine(name, s.value))
         .join("\n") + "\n";
 }
 

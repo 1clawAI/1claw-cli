@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { parseEnv } from "../../dist/src/lib/env-file.js";
+import { exportAsEnv } from "../../dist/src/local-vault.js";
 
 const CLI = resolve("dist/bin/1claw.js");
 const VAULT = "00000000-0000-4000-8000-000000000001";
@@ -174,6 +175,19 @@ test("env pull names the bundle it cannot read, and prints no value", () =>
     assert.strictEqual(r.code, 1);
     assert.match(r.stderr, /config\/env/);
     assert.doesNotMatch(r.stdout + r.stderr, /hunter2/);
+  }));
+
+test("local export output parses back to the same values", () => {
+  const values = { ...AWKWARD, WINDOWS_PATH: "C:\\new dir" };
+  const secrets = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }]));
+  const parsed = parseEnv(exportAsEnv({ secrets }));
+  assert.deepStrictEqual(Object.fromEntries(parsed.map((e) => [e.key, e.value])), values);
+});
+
+test("local import reads a quoted value over several lines as one variable", () =>
+  withVault({}, async (vault) => {
+    const r = await run(vault, ["local", "import", "a.env", "--dry-run"], { "a.env": "A='x\nB=1\nC=2'\nD=3\n" });
+    assert.match(r.stdout + r.stderr, /Found 2 variables/);
   }));
 
 test("--prefix with --environment is refused, not ignored", () =>
