@@ -134,16 +134,10 @@ async function fetchLegacyEnvVars(
         );
 
         if (s.type === "env_bundle") {
-            for (const line of detail.value.split("\n")) {
-                const trimmed = line.trim();
-                if (!trimmed || trimmed.startsWith("#")) continue;
-                const eqIdx = trimmed.indexOf("=");
-                if (eqIdx > 0) {
-                    values[trimmed.slice(0, eqIdx).trim()] = trimmed
-                        .slice(eqIdx + 1)
-                        .trim()
-                        .replace(/^["']|["']$/g, "");
-                }
+            try {
+                for (const { key, value } of parseEnv(detail.value)) values[key] = value;
+            } catch (err) {
+                throw new Error(`${s.path}: ${err instanceof Error ? err.message : String(err)}`);
             }
         } else {
             const envKey = s.path.replace(/[/-]/g, "_").toUpperCase();

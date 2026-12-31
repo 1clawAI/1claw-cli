@@ -18,8 +18,8 @@ import { parseEnv } from "../../dist/src/lib/env-file.js";
 const CLI = resolve("dist/bin/1claw.js");
 const VAULT = "00000000-0000-4000-8000-000000000001";
 
-/** `secrets` is path → value. `listStatus` and `putStatus` make those calls fail. */
-async function mockVault({ secrets = {}, listStatus = 200, putStatus = 200 } = {}) {
+/** `secrets` is path → value, of type `type`. `listStatus` and `putStatus` make those calls fail. */
+async function mockVault({ secrets = {}, type = "api_key", listStatus = 200, putStatus = 200 } = {}) {
   const puts = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -37,10 +37,10 @@ async function mockVault({ secrets = {}, listStatus = 200, putStatus = 200 } = {
       }
       if (one) {
         const path = decodeURIComponent(one[1]);
-        return send(200, { path, type: "api_key", version: 1, value: secrets[path] });
+        return send(200, { path, type, version: 1, value: secrets[path] });
       }
       if (url.pathname.endsWith("/secrets")) {
-        return send(listStatus, listStatus < 300 ? { secrets: Object.keys(secrets).map((path) => ({ path, type: "api_key" })) } : { detail: "down" });
+        return send(listStatus, listStatus < 300 ? { secrets: Object.keys(secrets).map((path) => ({ path, type })) } : { detail: "down" });
       }
       if (url.pathname.endsWith("/env-vars/resolve")) return send(200, { vars: secrets });
       if (url.pathname.endsWith("/env-vars")) {
@@ -142,6 +142,38 @@ test("env pull -f dotenv output parses back to the same values", () =>
     // Values that already worked in other dotenv readers stay as they were.
     assert.match(r.stdout, /^PLAIN=abc$/m);
     assert.match(r.stdout, /^JSON_VALUE='\{"a":"b c"\}'$/m);
+  }));
+
+const BUNDLE = [
+  'DB_URL="postgres://h/db"',
+  "export API_KEY=abc",
+  "NAME=bob # the builder",
+  'PEM="-----BEGIN KEY-----',
+  "AB==",
+  '-----END KEY-----"',
+].join("\n");
+const BUNDLE_VALUES = {
+  DB_URL: "postgres://h/db",
+  API_KEY: "abc",
+  NAME: "bob",
+  PEM: "-----BEGIN KEY-----\nAB==\n-----END KEY-----",
+};
+
+test("env pull and env run read a bundle that env push stored", () =>
+  withVault({ type: "env_bundle", secrets: { "config/env": BUNDLE } }, async (vault) => {
+    const pull = await run(vault, ["env", "pull", "-f", "json"]);
+    assert.deepStrictEqual(JSON.parse(pull.stdout), BUNDLE_VALUES, pull.stderr);
+    const print = `console.log(JSON.stringify([${Object.keys(BUNDLE_VALUES).map((k) => `process.env.${k}`)}]))`;
+    const ran = await run(vault, ["env", "run", "--", process.execPath, "-e", print]);
+    assert.deepStrictEqual(JSON.parse(ran.stdout), Object.values(BUNDLE_VALUES), ran.stderr);
+  }));
+
+test("env pull names the bundle it cannot read, and prints no value", () =>
+  withVault({ type: "env_bundle", secrets: { "config/env": "A='hunter2" } }, async (vault) => {
+    const r = await run(vault, ["env", "pull"]);
+    assert.strictEqual(r.code, 1);
+    assert.match(r.stderr, /config\/env/);
+    assert.doesNotMatch(r.stdout + r.stderr, /hunter2/);
   }));
 
 test("--prefix with --environment is refused, not ignored", () =>
