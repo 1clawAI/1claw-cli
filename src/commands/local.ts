@@ -7,6 +7,7 @@ import inquirer from "inquirer";
 import ora from "ora";
 import { api } from "../client.js";
 import { requireToken, resolveVaultId, handleError } from "../middleware.js";
+import { parseEnv } from "../lib/env-file.js";
 import {
     printSuccess,
     printError,
@@ -311,7 +312,7 @@ localCommand
                 process.exit(1);
             }
 
-            const entries = parseEnvFile(content);
+            const entries = parseEnv(content);
             if (entries.length === 0) {
                 printWarning(`No valid environment variables found in ${file}`);
                 return;
@@ -661,44 +662,3 @@ localCommand
             process.exit(1);
         }
     });
-
-// ── .env parser (shared with import.ts) ──────────────────
-
-interface EnvEntry {
-    key: string;
-    value: string;
-}
-
-function parseEnvFile(content: string): EnvEntry[] {
-    const entries: EnvEntry[] = [];
-    const lines = content.split("\n");
-
-    for (const rawLine of lines) {
-        const raw = rawLine.trim();
-        if (!raw || raw.startsWith("#")) continue;
-
-        let line = raw;
-        if (line.startsWith("export ")) {
-            line = line.slice(7).trim();
-        }
-
-        const eqIdx = line.indexOf("=");
-        if (eqIdx <= 0) continue;
-
-        const key = line.slice(0, eqIdx).trim();
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-
-        let value = line.slice(eqIdx + 1).trim();
-
-        if (
-            (value.startsWith('"') && value.endsWith('"')) ||
-            (value.startsWith("'") && value.endsWith("'"))
-        ) {
-            value = value.slice(1, -1);
-        }
-
-        entries.push({ key, value });
-    }
-
-    return entries;
-}
